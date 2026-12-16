@@ -1,0 +1,59 @@
+# プルリクエストと 1.20.1 ブランチへの push でビルドが通るかを確かめる（公開はしない）
+#
+# このワークフローはトークンを使わず、ビルドしてできた jar を Artifacts に置くだけです。
+name: Build
+
+on:
+  push:
+    branches:
+      - 1.20.1
+  pull_request:
+    branches:
+      - 1.20.1
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Read the Gradle version
+        id: gradle
+        run: |
+          # gradlew が無いリポジトリもあるので、Gradle のバージョンは wrapper の設定から読む
+          version="$(tr -d '\r' < gradle/wrapper/gradle-wrapper.properties | sed -nE 's#^distributionUrl=.*/gradle-(.+)-(bin|all)\.zip$#\1#p')"
+          if [ -z "$version" ]; then
+            echo "::error::gradle/wrapper/gradle-wrapper.properties から Gradle のバージョンを読み取れませんでした。"
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v6
+        with:
+          gradle-version: ${{ steps.gradle.outputs.version }}
+
+      - name: Build
+        run: gradle build --stacktrace
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: jar
+          path: build/libs/*.jar
+          if-no-files-found: error

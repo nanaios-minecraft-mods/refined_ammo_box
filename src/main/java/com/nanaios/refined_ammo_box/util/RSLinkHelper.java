@@ -147,6 +147,29 @@ public class RSLinkHelper {
 
     }
 
+    /// 弾薬をRSネットワークへ搬入する
+    /// 返り値の弾薬数は実際に搬入できた数
+    ///
+    /// @param pos     弾薬箱の座標
+    /// @param ammoBox 弾薬箱のItemStack
+    /// @param ammo    弾薬のItemStack (個数は使わない)
+    /// @param count   搬入する弾薬数
+    /// @param mode    搬入モード
+    public static ActionResult insertAmmo(Level level, BlockPos pos, ItemStack ammoBox, ItemStack ammo, int count, Action mode) {
+        if (count <= 0 || ammo.isEmpty()) return new ActionResult(ActionResult.Status.SUCCESS, 0);
+
+        INetwork network = getNetwork(ammoBox, level.getServer());
+        if (network == null) return new ActionResult(ActionResult.Status.LINKED_NETWORK_NOT_FOUND, 0);
+
+        // ネットワークの範囲内かチェック
+        if (!isInnerRange(network, level, pos)) return new ActionResult(ActionResult.Status.LINKED_NETWORK_NOT_FOUND, 0);
+
+        // ネットワークへ弾薬を搬入する (返り値は搬入しきれなかった分)
+        ItemStack remainder = network.insertItem(ammo, count, mode);
+        int inserted = Math.max(0, count - remainder.getCount());
+        return new ActionResult(ActionResult.Status.SUCCESS, inserted);
+    }
+
     public record ActionResult(Status status, int count) {
         public enum Status {
             SUCCESS,
