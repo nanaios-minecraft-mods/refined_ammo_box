@@ -132,6 +132,8 @@ mixin {
 sourceSets.main.resources { srcDir 'src/generated/resources' }
 
 repositories {
+    // 各リポジトリから取るグループを絞る。絞らないと、Forge の依存関係 (cpw.mods など) まで先にこれらへ問い合わせてしまい、
+    // どれか一つが 502 などを返しただけでビルドが失敗する
     maven {
         name = "Curse Maven"
         url = "https://www.cursemaven.com"
@@ -140,21 +142,46 @@ repositories {
         }
     }
     maven {
+        name = "Jared's maven"
+        url = "https://maven.blamejared.com/"
+        content {
+            includeGroup "mezz.jei"
+        }
+    }
+    maven {
         name "Modmaven"
         url "https://modmaven.dev/"
+        content {
+            includeGroup "mezz.jei"
+            includeGroup "mekanism"
+        }
     }
     maven {
         name = "Illusive Soulworks maven"
         url = "https://maven.theillusivec4.top/"
+        content {
+            includeGroup "top.theillusivec4.curios"
+        }
     }
+    maven {
+        name = "Modrinth"
+        url = "https://api.modrinth.com/maven"
+        content {
+            includeGroup "maven.modrinth"
+        }
+    }
+
+    mavenCentral()
 }
 
 dependencies {
     minecraft "net.minecraftforge:forge:${minecraft_version}-${forge_version}"
 
     implementation fg.deobf("curse.maven:refined-storage-243076:4844585")
-    runtimeOnly fg.deobf("curse.maven:curios-for-ammo-box-1339813:7529170")
-    implementation fg.deobf("curse.maven:timeless-and-classics-zero-1028108:7401617")
+    // Curios for Ammo Box 1.2.2 https://modrinth.com/mod/curios-for-ammo-box/version/jrTiXU0f
+    runtimeOnly fg.deobf("maven.modrinth:kZAvLL7l:jrTiXU0f")
+    // tacz 1.2.0-hotfix2 https://modrinth.com/mod/timeless-and-classics-zero/version/AZ6eoM0j
+    implementation fg.deobf("maven.modrinth:SzzJttH8:AZ6eoM0j")
     implementation fg.deobf("curse.maven:rsinfinitybooster-446870:5814102")
 
     runtimeOnly fg.deobf("top.theillusivec4.curios:curios-forge:${curios_version}")

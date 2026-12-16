@@ -10,6 +10,7 @@ loaderVersion = "${loader_version_range}" #mandatory This is typically bumped ev
 # The license for you mod. This is mandatory metadata and allows for easier comprehension of your redistributive properties.
 # Review your options at https://choosealicense.com/. All rights reserved is the default copyright stance, and is thus the default here.
 license = "${mod_license}"
+issueTrackerURL = "https://github.com/nanaios-minecraft-mods/refined_ammo_box/issues"
 # A URL to refer people to when problems occur with this mod
 #issueTrackerURL="https://change.me.to.your.issue.tracker.example.invalid/" #optional
 # A list of mods - how many allowed here is determined by the individual mod loader
@@ -60,4 +61,18 @@ mandatory = true
 # This version range declares a minimum of the current minecraft version up to but not including the next major version
 versionRange = "${minecraft_version_range}"
 ordering = "NONE"
+side = "BOTH"
+
+[[dependencies."${mod_id}"]]
+modId = "refinedstorage"
+mandatory = true
+versionRange = "[1.12,)"
+ordering = "AFTER"
+side = "BOTH"
+
+[[dependencies."${mod_id}"]]
+modId = "tacz"
+mandatory = true
+versionRange = "[1.1.6,)"
+ordering = "AFTER"
 side = "BOTH"
