@@ -5,7 +5,7 @@
 同じ文字列にしてください。0.2.1 までの履歴は公開先の各バージョンのページにあります。
 -->
 
-## Unreleased
+## 0.3.0
 
 - Added support for [Create: Sentry Mechanical Arm](https://www.curseforge.com/projects/1411575), the same as in Applied Ammo Box. A Wireless Ammo Box attached to a Sentry Mechanical Arm now supplies the arm's gun with ammo from the linked Refined Storage network, also while the arm is moving on a contraption. The arm's position is used for the network range check.
 - A Wireless Ammo Box attached to a Sentry Mechanical Arm stops supplying ammo when its energy runs out, the same as when a player carries it.
