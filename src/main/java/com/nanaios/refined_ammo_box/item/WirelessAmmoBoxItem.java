@@ -2,27 +2,25 @@ package com.nanaios.refined_ammo_box.item;
 
 import com.nanaios.refined_ammo_box.RefinedAmmoBoxLang;
 import com.nanaios.refined_ammo_box.config.RefinedAmmoBoxConfig;
+import com.nanaios.refined_ammo_box.registries.RefinedAmmoBoxDataComponents;
+import com.nanaios.refined_ammo_box.util.RSEnergyHelper;
 import com.nanaios.refined_ammo_box.util.RSLinkHelper;
 import com.nanaios.refined_ammo_box.util.RSLinkHelper.ActionResult;
-import com.refinedmods.refinedstorage.RS;
-import com.refinedmods.refinedstorage.api.network.INetwork;
-import com.refinedmods.refinedstorage.api.util.Action;
-import com.refinedmods.refinedstorage.item.capabilityprovider.EnergyCapabilityProvider;
-import com.refinedmods.refinedstorage.render.Styles;
-import com.refinedmods.refinedstorage.util.NetworkUtils;
+import com.refinedmods.refinedstorage.api.core.Action;
+import com.refinedmods.refinedstorage.common.api.RefinedStorageApi;
 import com.tacz.guns.api.DefaultAssets;
 import com.tacz.guns.api.TimelessAPI;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.builder.AmmoItemBuilder;
+import com.tacz.guns.api.item.nbt.AmmoBoxItemDataAccessor;
 import com.tacz.guns.item.AmmoBoxItem;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.CompoundTag;
+import net.minecraft.core.GlobalPos;
+import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
-import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
-import net.minecraft.util.Mth;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.InteractionResultHolder;
@@ -34,22 +32,16 @@ import net.minecraft.world.inventory.ClickAction;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
+import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
-import net.minecraftforge.common.capabilities.ForgeCapabilities;
-import net.minecraftforge.common.capabilities.ICapabilityProvider;
-import net.minecraftforge.energy.EmptyEnergyStorage;
-import net.minecraftforge.energy.IEnergyStorage;
-import net.minecraftforge.server.ServerLifecycleHooks;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
-public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IEnergyItem,ITimeStamp{
-    public static String NBT_LEVEL_KEY = "ammoBoxExistLevel";
-    public static String NBT_BLOCK_POS_KEY = "ammoBoxExistBlockPos";
-
+public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem, ITimeStamp {
     @Override
     public @NotNull InteractionResultHolder<ItemStack> use(@NotNull Level level, @NotNull Player player, @NotNull InteractionHand hand) {
         // 手に持っているアイテムを取得
@@ -74,7 +66,7 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
 
         // エネルギーが無い場合は弾薬のデータをリセットし、弾薬箱として使えないようにする
         // (オーバーライドした setAmmoCount を呼ぶと RS ネットワークから弾薬が抜き取られてしまうので super を呼ぶ)
-        if (this.getEnergyStored(stack) <= 0) {
+        if (!hasEnergy(stack)) {
             super.setAmmoCount(stack, 0);
             setAmmoId(stack, DefaultAssets.EMPTY_AMMO_ID);
             return;
@@ -92,9 +84,8 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
 
         // 負荷軽減のため1秒に1回更新する
         if (isWantUpdate(stack) || isUpdate) {
-            // 弾薬箱の座標を取得
-            setPos(stack, player.blockPosition());
-            setLevel(stack, level);
+            // 弾薬箱の位置を記録する
+            setPosition(stack, GlobalPos.of(level.dimension(), player.blockPosition()));
 
             // タイムスタンプを更新
             setTimeStamp(stack, System.currentTimeMillis());
@@ -102,56 +93,50 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
             // 弾薬数を更新
             ActionResult result = updateAmmoCount(stack);
 
-            if (result.status() == ActionResult.Status.LINKED_NETWORK_NOT_FOUND) {
-                player.displayClientMessage(RefinedAmmoBoxLang.NETWORK_NOT_FOUND.get(),true);
+            switch (result.status()) {
+                case NOT_LINKED -> player.displayClientMessage(RefinedAmmoBoxLang.NOT_LINKED.get(), true);
+                case LINKED_NETWORK_NOT_FOUND -> player.displayClientMessage(RefinedAmmoBoxLang.NETWORK_NOT_FOUND.get(), true);
+                default -> {
+                }
             }
         }
     }
 
-    /// 弾薬箱が存在するレベルを設定する
+    /// 弾薬箱を使えるだけのエネルギーがあるか
+    /// (Refined Storage がエネルギーを必要としない設定なら常に使える)
     ///
     /// @param stack 弾薬箱のItemStack
-    /// @param level レベル
-    public void setLevel(ItemStack stack,Level level) {
-        stack.getOrCreateTag().putString(NBT_LEVEL_KEY,level.dimension().location().toString());
+    public boolean hasEnergy(ItemStack stack) {
+        return !RSEnergyHelper.isEnergyRequired() || RSEnergyHelper.getStored(stack) > 0;
     }
 
-    /// 弾薬箱が存在するレベルを取得する
+    /// 弾薬箱のエネルギーを消費する
+    ///
+    /// @param stack  弾薬箱のItemStack
+    /// @param amount 消費するエネルギー
+    protected void drainEnergy(ItemStack stack, long amount) {
+        RSEnergyHelper.drain(stack, amount);
+    }
+
+    /// 弾薬数あたりの消費エネルギー
+    private static long energyFor(int ammoCount) {
+        return (long) RefinedAmmoBoxConfig.AMMO_BOX_USE_POWER_PER_AMMO.get() * ammoCount;
+    }
+
+    /// 弾薬箱が存在する位置 (ディメンションと座標) を設定する
+    ///
+    /// @param stack    弾薬箱のItemStack
+    /// @param position 位置
+    public void setPosition(ItemStack stack, GlobalPos position) {
+        stack.set(RefinedAmmoBoxDataComponents.AMMO_BOX_POSITION, position);
+    }
+
+    /// 弾薬箱が存在する位置 (ディメンションと座標) を取得する
     ///
     /// @param stack 弾薬箱のItemStack
     @Nullable
-    public Level getLevel(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
-        // クライアント側 (専用サーバー接続時) ではサーバーが存在しない
-        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
-        if (server == null) return null;
-
-        if (tag != null && tag.contains(NBT_LEVEL_KEY)) {
-            return server.getLevel(
-                    ResourceKey.create(Registries.DIMENSION, ResourceLocation.parse(tag.getString(NBT_LEVEL_KEY)))
-            );
-        }
-        return null;
-    }
-
-    /// 弾薬箱が存在する座標を設定する
-    ///
-    /// @param stack 弾薬箱のItemStack
-    /// @param pos   座標
-    public void setPos(ItemStack stack, BlockPos pos) {
-        stack.getOrCreateTag().putLong(NBT_BLOCK_POS_KEY, pos.asLong());
-    }
-
-    /// 弾薬箱が存在する座標を取得する
-    ///
-    /// @param stack 弾薬箱のItemStack
-    @Nullable
-    public BlockPos getPos(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
-        if (tag != null && tag.contains(NBT_BLOCK_POS_KEY)) {
-            return BlockPos.of(tag.getLong(NBT_BLOCK_POS_KEY));
-        }
-        return null;
+    public GlobalPos getPosition(ItemStack stack) {
+        return stack.get(RefinedAmmoBoxDataComponents.AMMO_BOX_POSITION);
     }
 
     /// 弾薬箱の情報を更新する必要があるかどうかを返す
@@ -190,13 +175,8 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
         // 弾薬の情報を取得
         ItemStack ammo = AmmoItemBuilder.create().setId(getAmmoId(stack)).setCount(1).build();
 
-        // 弾薬箱が存在するレベルと座標を取得
-        BlockPos pos = getPos(stack);
-        Level level = getLevel(stack);
-        if (level == null || pos == null) return new ActionResult(ActionResult.Status.LINKED_NETWORK_NOT_FOUND, 0);
-
-        // 弾薬数を更新
-        ActionResult result = RSLinkHelper.extractionAmmo(level, pos, stack, ammo, Integer.MAX_VALUE, Action.SIMULATE);
+        // 弾薬数を更新 (実際には取り出さずに、取り出せる数を数える)
+        ActionResult result = RSLinkHelper.extractAmmo(stack, getPosition(stack), ammo, Integer.MAX_VALUE, Action.SIMULATE);
         // 弾薬箱の弾薬数を直接更新
         super.setAmmoCount(stack, result.count());
         // リンク状態を更新
@@ -207,7 +187,7 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
 
     @Override
     public boolean isAmmoBoxOfGun(ItemStack gun, ItemStack ammoBox) {
-        if(getAmmoCount(ammoBox) <= 0) return false;
+        if (getAmmoCount(ammoBox) <= 0) return false;
         return super.isAmmoBoxOfGun(gun, ammoBox);
     }
 
@@ -218,24 +198,25 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
         int diff = oldCount - count;
         if (diff == 0) return;
 
-        // 弾薬箱が存在するレベルと座標を取得
-        BlockPos pos = getPos(ammoBox);
-        Level level = getLevel(ammoBox);
-        if (level == null || pos == null) return;
+        // 弾薬箱が存在する位置を取得
+        GlobalPos position = getPosition(ammoBox);
+        if (position == null) return;
 
         ItemStack ammo = AmmoItemBuilder.create().setId(getAmmoId(ammoBox)).setCount(1).build();
 
         // 弾薬数が増加している場合 (TACZ 1.2.0 以降の弾薬の取り出しや弾薬保管ブロックからの補充で弾薬箱へ弾薬が戻される場合など)
         if (diff < 0) {
-            returnAmmo(level, pos, ammoBox, ammo, -diff);
+            returnAmmo(position, ammoBox, ammo, -diff);
             return;
         }
 
         // 弾薬をRSネットワークから取り出す
-        RSLinkHelper.extractionAmmo(level, pos, ammoBox, ammo, diff, Action.PERFORM);
+        int extracted = RSLinkHelper.extractAmmo(ammoBox, position, ammo, diff, Action.EXECUTE).count();
 
         // エネルギーを消費
-        this.extractEnergy(ammoBox, RefinedAmmoBoxConfig.AMMO_BOX_USE_POWER_PER_AMMO.get() * diff, false);
+        if (extracted > 0) {
+            drainEnergy(ammoBox, energyFor(extracted));
+        }
 
         // 弾薬数を再取得して設定
         updateAmmoCount(ammoBox);
@@ -244,133 +225,101 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
     /// 弾薬箱へ戻された弾薬をRSネットワークへ搬入する
     /// 搬入しきれなかった弾薬は消失しないよう弾薬箱の座標にドロップする
     ///
-    /// @param level   弾薬箱が存在するレベル
-    /// @param pos     弾薬箱の座標
-    /// @param ammoBox 弾薬箱のItemStack
-    /// @param ammo    弾薬のItemStack
-    /// @param count   戻された弾薬数
-    private void returnAmmo(Level level, BlockPos pos, ItemStack ammoBox, ItemStack ammo, int count) {
+    /// @param position 弾薬箱の位置
+    /// @param ammoBox  弾薬箱のItemStack
+    /// @param ammo     弾薬のItemStack
+    /// @param count    戻された弾薬数
+    private void returnAmmo(GlobalPos position, ItemStack ammoBox, ItemStack ammo, int count) {
         // 弾薬をRSネットワークへ搬入する
-        int inserted = RSLinkHelper.insertAmmo(level, pos, ammoBox, ammo, count, Action.PERFORM).count();
+        int inserted = RSLinkHelper.insertAmmo(ammoBox, position, ammo, count, Action.EXECUTE).count();
 
         // エネルギーを消費
         if (inserted > 0) {
-            this.extractEnergy(ammoBox, RefinedAmmoBoxConfig.AMMO_BOX_USE_POWER_PER_AMMO.get() * inserted, false);
+            drainEnergy(ammoBox, energyFor(inserted));
         }
 
         // 搬入しきれなかった弾薬をドロップする
         int remaining = count - inserted;
-        int maxStackSize = Math.max(1, ammo.getMaxStackSize());
-        while (remaining > 0) {
-            int dropCount = Math.min(remaining, maxStackSize);
-            ItemStack drop = ammo.copyWithCount(dropCount);
-            ItemEntity entity = new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, drop);
-            entity.setNoPickUpDelay();
-            level.addFreshEntity(entity);
-            remaining -= dropCount;
+        ServerLevel level = getServerLevel(position);
+        if (level != null) {
+            BlockPos pos = position.pos();
+            int maxStackSize = Math.max(1, ammo.getMaxStackSize());
+            while (remaining > 0) {
+                int dropCount = Math.min(remaining, maxStackSize);
+                ItemStack drop = ammo.copyWithCount(dropCount);
+                ItemEntity entity = new ItemEntity(level, pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, drop);
+                entity.setNoPickUpDelay();
+                level.addFreshEntity(entity);
+                remaining -= dropCount;
+            }
         }
 
         // 弾薬数を再取得して設定
         updateAmmoCount(ammoBox);
     }
 
+    /// 弾薬箱が存在するレベルを取得する
+    @Nullable
+    private static ServerLevel getServerLevel(GlobalPos position) {
+        // クライアント側 (専用サーバー接続時) ではサーバーが存在しない
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null) return null;
+        return server.getLevel(position.dimension());
+    }
+
     @Override
-    public @NotNull Component getName(ItemStack stack) {
+    public @NotNull Component getName(@NotNull ItemStack stack) {
         return RefinedAmmoBoxLang.AMMO_BOX_NAME.get();
     }
 
     @Override
-    public boolean overrideOtherStackedOnMe(ItemStack stack, ItemStack other, Slot slot, ClickAction action, Player player, SlotAccess access) {
+    public boolean overrideOtherStackedOnMe(@NotNull ItemStack stack, @NotNull ItemStack other, @NotNull Slot slot, @NotNull ClickAction action, @NotNull Player player, @NotNull SlotAccess access) {
         return false;
     }
 
     @Override
-    public boolean overrideStackedOnOther(ItemStack ammoBox, Slot slot, ClickAction action, Player player) {
+    public boolean overrideStackedOnOther(@NotNull ItemStack ammoBox, @NotNull Slot slot, @NotNull ClickAction action, @NotNull Player player) {
         return false;
     }
 
     @Override
-    public boolean isBarVisible(ItemStack stack) {
-        return true;
+    public boolean isBarVisible(@NotNull ItemStack stack) {
+        return RefinedStorageApi.INSTANCE.getEnergyItemHelper().isBarVisible(stack);
     }
 
     @Override
-    public ICapabilityProvider initCapabilities(ItemStack stack, CompoundTag tag) {
-        return new EnergyCapabilityProvider(stack, RS.SERVER_CONFIG.getWirelessGrid().getCapacity());
+    public int getBarWidth(@NotNull ItemStack stack) {
+        return RefinedStorageApi.INSTANCE.getEnergyItemHelper().getBarWidth(stack);
     }
 
     @Override
-    public int getBarWidth(ItemStack stack) {
-        return stack.getCapability(ForgeCapabilities.ENERGY).map(
-                energy -> {
-                    float stored = (float) energy.getEnergyStored() / (float) energy.getMaxEnergyStored();
-                    return Math.round(stored * 13F);
-                }
-        ).orElse(0);
+    public int getBarColor(@NotNull ItemStack stack) {
+        return RefinedStorageApi.INSTANCE.getEnergyItemHelper().getBarColor(stack);
     }
 
     @Override
-    public int getBarColor(ItemStack stack) {
-        return stack.getCapability(ForgeCapabilities.ENERGY, null).map(
-                energy -> Mth.hsvToRgb(Math.max(0.0F, (float) energy.getEnergyStored() / (float) energy.getMaxEnergyStored()) / 3.0F, 1.0F, 1.0F)
-        ).orElse(super.getBarColor(stack));
-    }
-
-    @Override
-    public boolean shouldCauseReequipAnimation(ItemStack oldStack, ItemStack newStack, boolean slotChanged) {
+    public boolean shouldCauseReequipAnimation(@NotNull ItemStack oldStack, @NotNull ItemStack newStack, boolean slotChanged) {
         return false;
     }
 
+    /// ストレージネットワークの機器 (コントローラーやケーブルなど) に使うと、そのネットワークにリンクする
+    /// (GUI を持つ機器はスニークしながら使う。Refined Storage の無線グリッドと同じ)
     @Override
-    public @NotNull InteractionResult useOn(UseOnContext ctx) {
-        if(ctx.getLevel().isClientSide) return InteractionResult.PASS;
-
-        Player player = ctx.getPlayer();
-        if (player == null) return InteractionResult.PASS;
-        ItemStack stack = player.getItemInHand(ctx.getHand());
-
-        INetwork network = NetworkUtils.getNetworkFromNode(NetworkUtils.getNodeFromBlockEntity(ctx.getLevel().getBlockEntity(ctx.getClickedPos())));
-        if (network != null) {
-            RSLinkHelper.putNode(
-                    stack,
-                    network.getPosition().getX(),
-                    network.getPosition().getY(),
-                    network.getPosition().getZ(),
-                    ctx.getLevel().dimension().location().toString()
-            );
-
-            return InteractionResult.SUCCESS;
-        }
-
-        return InteractionResult.PASS;
+    public @NotNull InteractionResult useOn(@NotNull UseOnContext ctx) {
+        return RefinedStorageApi.INSTANCE.getNetworkItemHelper().bind(ctx);
     }
 
     @Override
-    public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
-        IEnergyStorage energy = stack.getCapability(ForgeCapabilities.ENERGY, null).orElse(EmptyEnergyStorage.INSTANCE);
-        tooltip.add(RefinedAmmoBoxLang.ENERGY_STORED.get(energy.getEnergyStored(), energy.getMaxEnergyStored()).setStyle(Styles.GRAY));
-        if (RSLinkHelper.isValid(stack)) {
-            tooltip.add(RefinedAmmoBoxLang.NETWORK_TOOL_TIP.get(
-                    RSLinkHelper.getX(stack),
-                    RSLinkHelper.getY(stack),
-                    RSLinkHelper.getZ(stack)
-            ).setStyle(Styles.GRAY));
-        }
+    public void appendHoverText(@NotNull ItemStack stack, @NotNull TooltipContext context, @NotNull List<Component> tooltip, @NotNull TooltipFlag flag) {
+        RefinedStorageApi.INSTANCE.getEnergyItemHelper().addTooltip(stack, tooltip);
+        RefinedStorageApi.INSTANCE.getNetworkItemHelper().addTooltip(stack, tooltip);
     }
 
+    /// 弾薬IDと弾薬数を削除する
     public void clearAmmoData(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
-
-        if(tag == null) return;
-
-        // 弾薬IDを削除
-        if (tag.contains("AmmoId")) {
-            tag.remove("AmmoId");
-        }
-
-        // 弾薬数を削除
-        if(tag.contains("AmmoCount")) {
-            tag.remove("AmmoCount");
-        }
+        CustomData.update(DataComponents.CUSTOM_DATA, stack, tag -> {
+            tag.remove(AmmoBoxItemDataAccessor.AMMO_ID_TAG);
+            tag.remove(AmmoBoxItemDataAccessor.AMMO_COUNT_TAG);
+        });
     }
 }
