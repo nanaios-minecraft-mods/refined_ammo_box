@@ -5,7 +5,7 @@
 同じ文字列にしてください。0.2.1 までの履歴は公開先の各バージョンのページにあります。
 -->
 
-## Unreleased
+## 0.3.0
 
 - Ported to Minecraft 1.21.1 (NeoForge) and Refined Storage 2. Requires Refined Storage 2.0.4 or later (developed against 2.0.9) and TaCZ 1.2.0 or later.
 - Binding now works like Refined Storage 2's Wireless Grid: use the Wireless Ammo Box on any storage network device to bind it (sneak while using it on devices that open a screen, such as the Controller). The range is decided by the network's Wireless Transmitters, so Range Upgrades and the Creative Range Upgrade apply.
