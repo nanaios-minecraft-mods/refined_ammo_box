@@ -72,13 +72,8 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
     public void inventoryTick(@NotNull ItemStack stack, @NotNull Level level, @NotNull Entity entity, int slotId, boolean isSelected) {
         super.inventoryTick(stack, level, entity, slotId, isSelected);
 
-        // エネルギーが無い場合は弾薬のデータをリセットし、弾薬箱として使えないようにする
-        // (オーバーライドした setAmmoCount を呼ぶと RS ネットワークから弾薬が抜き取られてしまうので super を呼ぶ)
-        if (this.getEnergyStored(stack) <= 0) {
-            super.setAmmoCount(stack, 0);
-            setAmmoId(stack, DefaultAssets.EMPTY_AMMO_ID);
-            return;
-        }
+        // エネルギーが無い場合は弾薬箱として使えないようにする
+        if (clearAmmoDataIfOutOfEnergy(stack)) return;
 
         // サーバーサイドでのみ動作させる
         if (level.isClientSide()) return;
@@ -106,6 +101,19 @@ public class WirelessAmmoBoxItem extends AmmoBoxItem implements ILinkableItem,IE
                 player.displayClientMessage(RefinedAmmoBoxLang.NETWORK_NOT_FOUND.get(),true);
             }
         }
+    }
+
+    /// エネルギーが無い場合は弾薬のデータをリセットし、弾薬箱として使えないようにする
+    /// リセットした場合はtrueを返す
+    ///
+    /// @param stack 弾薬箱のItemStack
+    public boolean clearAmmoDataIfOutOfEnergy(ItemStack stack) {
+        if (this.getEnergyStored(stack) > 0) return false;
+
+        // オーバーライドした setAmmoCount を呼ぶと RS ネットワークから弾薬が抜き取られてしまうので super を呼ぶ
+        super.setAmmoCount(stack, 0);
+        setAmmoId(stack, DefaultAssets.EMPTY_AMMO_ID);
+        return true;
     }
 
     /// 弾薬箱が存在するレベルを設定する
