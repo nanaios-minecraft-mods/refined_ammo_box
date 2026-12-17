@@ -2,5 +2,7 @@
   "item.refined_ammo_box.ammo_box": "無線弾薬箱",
   "item.refined_ammo_box.creative_ammo_box": "クリエイティブ無線弾薬箱",
   "itemGroup.refined_ammo_box.creative_tab": "Refined Ammo Box",
-  "chat.refined_ammo_box.cleared_ammo_data": "弾薬データがリセットされました"
+  "chat.refined_ammo_box.cleared_ammo_data": "弾薬データがリセットされました",
+  "chat.refined_ammo_box.not_linked": "ストレージネットワークにバインドされていません。スニークしながらネットワーク機器に使うとバインドできます",
+  "chat.refined_ammo_box.network_not_found": "ストレージネットワークが見つからないか、無線トランスミッターの範囲外です"
 }

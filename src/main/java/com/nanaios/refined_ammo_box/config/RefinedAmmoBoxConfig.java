@@ -1,24 +1,22 @@
 package com.nanaios.refined_ammo_box.config;
 
-import net.minecraftforge.common.ForgeConfigSpec;
+import net.neoforged.neoforge.common.ModConfigSpec;
 
 public class RefinedAmmoBoxConfig {
-    public static ForgeConfigSpec.IntValue AMMO_BOX_USE_POWER_PER_AMMO;
+    private static final ModConfigSpec.Builder BUILDER = new ModConfigSpec.Builder();
 
-    public static ForgeConfigSpec init() {
-        ForgeConfigSpec.Builder builder = new ForgeConfigSpec.Builder();
-
-        //init config
-        initPowerConfig(builder);
-
-        return builder.build();
+    static {
+        BUILDER.push("power");
     }
 
-    private static void initPowerConfig(ForgeConfigSpec.Builder builder) {
-        builder.push("power");
+    public static final ModConfigSpec.IntValue AMMO_BOX_USE_POWER_PER_AMMO = BUILDER
+            .comment("Energy consumed per round of ammo retrieved from an ammo box, default: 2",
+                    "The ammo box holds as much energy as Refined Storage's Wireless Grid (wirelessGrid.energyCapacity in Refined Storage's config)")
+            .defineInRange("AmmoBoxUsePowerPerAmmo", 2, 0, Integer.MAX_VALUE);
 
-        builder.comment("Energy consumed per round of ammo retrieved from an ammo box, default: 2");
-        AMMO_BOX_USE_POWER_PER_AMMO = builder.defineInRange("AmmoBoxUsePowerPerAmmo",2,0,Integer.MAX_VALUE);
-        builder.pop();
+    static {
+        BUILDER.pop();
     }
+
+    public static final ModConfigSpec SPEC = BUILDER.build();
 }

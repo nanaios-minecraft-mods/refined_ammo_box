@@ -2,5 +2,7 @@
   "item.refined_ammo_box.ammo_box": "Wireless Ammo Box",
   "item.refined_ammo_box.creative_ammo_box": "Creative Wireless Ammo Box",
   "itemGroup.refined_ammo_box.creative_tab": "Refined Ammo Box",
-  "chat.refined_ammo_box.cleared_ammo_data": "Ammo data has been reset"
+  "chat.refined_ammo_box.cleared_ammo_data": "Ammo data has been reset",
+  "chat.refined_ammo_box.not_linked": "Not bound to a storage network. Sneak and use it on any storage network device to bind.",
+  "chat.refined_ammo_box.network_not_found": "Storage network not found, or out of range of its Wireless Transmitters."
 }

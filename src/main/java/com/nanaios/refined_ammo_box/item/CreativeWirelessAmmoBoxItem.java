@@ -1,72 +1,44 @@
 package com.nanaios.refined_ammo_box.item;
 
 import com.nanaios.refined_ammo_box.RefinedAmmoBoxLang;
-import com.nanaios.refined_ammo_box.util.RSLinkHelper;
-import com.refinedmods.refinedstorage.render.Styles;
+import com.refinedmods.refinedstorage.common.api.RefinedStorageApi;
 import net.minecraft.ChatFormatting;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.TooltipFlag;
-import net.minecraft.world.level.Level;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
 
+/// エネルギーを使わない無線弾薬箱 (エネルギーの capability も持たない)
 public class CreativeWirelessAmmoBoxItem extends WirelessAmmoBoxItem {
     @Override
-    public int getEnergyStored(ItemStack stack) {
-        return Integer.MAX_VALUE;
-    }
-
-    @Override
-    public void appendHoverText(ItemStack stack, @Nullable Level level, List<Component> tooltip, TooltipFlag flag) {
-        if (RSLinkHelper.isValid(stack)) {
-            tooltip.add(RefinedAmmoBoxLang.NETWORK_TOOL_TIP.get(
-                    RSLinkHelper.getX(stack),
-                    RSLinkHelper.getY(stack),
-                    RSLinkHelper.getZ(stack)
-            ).setStyle(Styles.GRAY));
-        }
-    }
-
-    @Override
-    public @NotNull Component getName(ItemStack stack) {
-        return RefinedAmmoBoxLang.CREATIVE_WIRELESS_AMMO_BOX_NAME.get().withStyle(ChatFormatting.DARK_PURPLE);
-    }
-
-    @Override
-    public boolean isBarVisible(ItemStack stack) {
-        return false;
-    }
-
-    @Override
-    public boolean isFoil(ItemStack stack) {
+    public boolean hasEnergy(ItemStack stack) {
         return true;
     }
 
     @Override
-    public int extractEnergy(ItemStack stack, int maxExtract, boolean simulate) {
-        return maxExtract;
+    protected void drainEnergy(ItemStack stack, long amount) {
+        // エネルギーを使わない
     }
 
     @Override
-    public int getMaxEnergyStored(ItemStack stack) {
-        return Integer.MAX_VALUE;
+    public void appendHoverText(@NotNull ItemStack stack, @NotNull TooltipContext context, @NotNull List<Component> tooltip, @NotNull TooltipFlag flag) {
+        RefinedStorageApi.INSTANCE.getNetworkItemHelper().addTooltip(stack, tooltip);
     }
 
     @Override
-    public int receiveEnergy(ItemStack stack, int maxReceive, boolean simulate) {
-        return 0;
+    public @NotNull Component getName(@NotNull ItemStack stack) {
+        return RefinedAmmoBoxLang.CREATIVE_WIRELESS_AMMO_BOX_NAME.get().withStyle(ChatFormatting.DARK_PURPLE);
     }
 
     @Override
-    public boolean canExtract(ItemStack stack) {
+    public boolean isBarVisible(@NotNull ItemStack stack) {
         return false;
     }
 
     @Override
-    public boolean canReceive(ItemStack stack) {
-        return false;
+    public boolean isFoil(@NotNull ItemStack stack) {
+        return true;
     }
 }

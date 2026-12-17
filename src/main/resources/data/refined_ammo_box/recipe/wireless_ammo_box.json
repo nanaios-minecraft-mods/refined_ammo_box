@@ -10,24 +10,23 @@
       "item": "refinedstorage:advanced_processor"
     },
     "b": {
-      "item": "refinedstorage:wireless_transmitter"
+      "tag": "refinedstorage:wireless_transmitters"
     },
     "c": {
-      "item": "refinedstorage:controller"
+      "tag": "refinedstorage:controllers"
     },
     "d": {
-      "type": "forge:nbt",
-      "item": "tacz:ammo_box",
-      "nbt": {
-        "Level": 2
-      }
+      "type": "tacz:nbt",
+      "items": "tacz:ammo_box",
+      "nbt": "{Level: 2}",
+      "partial": true
     },
     "e": {
       "item": "refinedstorage:wireless_grid"
     }
   },
   "result": {
-    "item": "refined_ammo_box:ammo_box",
+    "id": "refined_ammo_box:ammo_box",
     "count": 1
   }
 }

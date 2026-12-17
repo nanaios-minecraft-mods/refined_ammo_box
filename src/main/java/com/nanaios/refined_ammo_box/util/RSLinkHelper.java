@@ -1,178 +1,152 @@
 package com.nanaios.refined_ammo_box.util;
 
-import com.refinedmods.refinedstorage.api.network.INetwork;
-import com.refinedmods.refinedstorage.api.network.INetworkNodeGraphEntry;
-import com.refinedmods.refinedstorage.api.network.node.INetworkNode;
-import com.refinedmods.refinedstorage.api.util.Action;
-import com.refinedmods.refinedstorage.apiimpl.network.node.WirelessTransmitterNetworkNode;
-import com.refinedmods.refinedstorage.util.NetworkUtils;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.ResourceKey;
-import net.minecraft.resources.ResourceLocation;
+import com.refinedmods.refinedstorage.api.core.Action;
+import com.refinedmods.refinedstorage.api.network.Network;
+import com.refinedmods.refinedstorage.api.network.node.GraphNetworkComponent;
+import com.refinedmods.refinedstorage.api.network.storage.StorageNetworkComponent;
+import com.refinedmods.refinedstorage.api.resource.ResourceAmount;
+import com.refinedmods.refinedstorage.api.resource.ResourceKey;
+import com.refinedmods.refinedstorage.api.storage.Actor;
+import com.refinedmods.refinedstorage.common.api.RefinedStorageApi;
+import com.refinedmods.refinedstorage.common.api.support.network.item.NetworkItemPlayerValidator;
+import com.refinedmods.refinedstorage.common.api.support.network.item.NetworkItemPlayerValidator.PlayerCoordinates;
+import com.refinedmods.refinedstorage.common.api.support.network.item.NetworkItemTargetBlockEntity;
+import com.refinedmods.refinedstorage.common.content.DataComponents;
+import net.minecraft.core.GlobalPos;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.level.Level;
+import net.minecraft.world.phys.Vec3;
+import net.neoforged.neoforge.server.ServerLifecycleHooks;
 import org.jetbrains.annotations.Nullable;
 
-public class RSLinkHelper {
-    private static final String NBT_NODE_X = "NodeX";
-    private static final String NBT_NODE_Y = "NodeY";
-    private static final String NBT_NODE_Z = "NodeZ";
-    private static final String NBT_DIMENSION = "Dimension";
+import java.util.Optional;
 
+/// Refined Storage 2 のネットワークとのやり取りをまとめたヘルパー
+///
+/// ネットワークへのリンク (バインド) は RS の無線グリッドと同じく、ItemStack のデータコンポーネント
+/// (refinedstorage:network_location) にネットワーク機器の位置として保存される。
+/// 範囲の判定も RS と同じく、ネットワーク内の無線トランスミッターに任せる
+/// (範囲アップグレードやクリエイティブ範囲アップグレードも RS 側で反映される)。
+public final class RSLinkHelper {
+    private RSLinkHelper() {
+    }
+
+    /// 弾薬箱がネットワークにリンクされているか
+    public static boolean isBound(ItemStack stack) {
+        return RefinedStorageApi.INSTANCE.getNetworkItemHelper().isBound(stack);
+    }
+
+    /// 弾薬箱のリンク先 (ネットワーク機器の位置)
     @Nullable
-    public static ResourceKey<Level> getDimension(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
-        if(tag == null) return null;
-
-        if (tag.contains(NBT_DIMENSION)) {
-            ResourceLocation name = ResourceLocation.tryParse(stack.getTag().getString(NBT_DIMENSION));
-            if (name == null) {
-                return null;
-            }
-            return ResourceKey.create(Registries.DIMENSION, name);
-        }
-
-        return null;
+    public static GlobalPos getNetworkLocation(ItemStack stack) {
+        return stack.get(DataComponents.INSTANCE.getNetworkLocation());
     }
 
-    public static int getX(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
-        if(tag == null) return 0;
-        return stack.getTag().getInt(NBT_NODE_X);
-    }
-
-    public static int getY(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
-        if(tag == null) return 0;
-        return stack.getTag().getInt(NBT_NODE_Y);
-    }
-
-    public static int getZ(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
-        if(tag == null) return 0;
-        return stack.getTag().getInt(NBT_NODE_Z);
-    }
-
-    public static boolean isValid(ItemStack stack) {
-        CompoundTag tag = stack.getTag();
-        if(tag == null) return false;
-
-        return stack.getTag().contains(NBT_NODE_X)
-                && stack.getTag().contains(NBT_NODE_Y)
-                && stack.getTag().contains(NBT_NODE_Z)
-                && stack.getTag().contains(NBT_DIMENSION);
-    }
-
-    public static void putNode(ItemStack stack, int x, int y, int z, String dimensionKey) {
-        CompoundTag tag = stack.getOrCreateTag();
-        tag.putInt(NBT_NODE_X, x);
-        tag.putInt(NBT_NODE_Y, y);
-        tag.putInt(NBT_NODE_Z, z);
-        tag.putString(NBT_DIMENSION, dimensionKey);
-    }
-
-    /// RSネットワークを取得する
+    /// 弾薬箱のリンク先のネットワークを、指定した位置から使えるかどうかも含めて取得する
     ///
-    /// @param stack  ネットワークアイテムのItemStack
-    /// @param server MinecraftServerインスタンス
-    @Nullable
-    public static INetwork getNetwork(ItemStack stack, MinecraftServer server) {
-        if (!isValid(stack)) return null;
-
-        ResourceKey<Level> dimension = getDimension(stack);
-        if (dimension == null) return null;
-
-        Level nodeLevel = server.getLevel(dimension);
-        if (nodeLevel == null) return null;
-
-        BlockPos pos = new BlockPos(getX(stack), getY(stack), getZ(stack));
-        if (!nodeLevel.isLoaded(pos)) return null;
-
-        return NetworkUtils.getNetworkFromNode(NetworkUtils.getNodeFromBlockEntity(nodeLevel.getBlockEntity(pos)));
-    }
-
-    public static boolean isInnerRange(INetwork network,Level level,BlockPos pos) {
-        // ネットワークが動いているかチェック
-        if(!network.canRun()) return false;
-
-        for (INetworkNodeGraphEntry entry : network.getNodeGraph().all()) {
-            //アクティブなnodeを取得
-            INetworkNode node = entry.getNode();
-            if(!node.isActive()) continue;
-
-            // Wireless Transmitterかどうかチェック
-            if(!(node instanceof WirelessTransmitterNetworkNode transmitter)) continue;
-
-            // 同一dimensionでなければ飛ばす
-            if(!transmitter.getDimension().equals(level.dimension())) continue;
-
-            // アクセスポイントの範囲を取得
-            double rangeLimit = transmitter.getRange();
-            // 距離の二乗を計算し、三平方の定理で使用する
-            rangeLimit *= rangeLimit;
-
-            // 三平方の定理で距離の二乗を計算
-            int offX = transmitter.getOrigin().getX() - pos.getX();
-            int offY = transmitter.getOrigin().getY() - pos.getY();
-            int offZ = transmitter.getOrigin().getZ() - pos.getZ();
-            double distance = offX * offX + offY * offY + offZ * offZ;
-
-            // 距離が範囲内かチェック
-            if (distance < rangeLimit) return true;
-        }
-
-        return false;
-    }
-
-    /// 弾薬をRSネットワークから取得する
+    /// RS の NetworkItemContext#resolveNetwork と同じ判定をする。
+    /// NetworkItemContext はプレイヤーを必要とするが、銃のリロードなどはプレイヤーを渡さずに弾薬箱を使うため、
+    /// 弾薬箱を最後に持っていたプレイヤーの位置で判定できるよう自前で行う。
     ///
-    /// @param pos     弾薬箱の座標
-    /// @param ammoBox 弾薬箱のItemStack
-    /// @param ammo    弾薬のItemStack
-    /// @param count   更新する弾薬数の上限
-    /// @param mode    抽出モード
-    public static ActionResult extractionAmmo(Level level, BlockPos pos, ItemStack ammoBox, ItemStack ammo, int count, Action mode) {
-        INetwork network = getNetwork(ammoBox, level.getServer());
-        if (network == null) return new ActionResult(ActionResult.Status.LINKED_NETWORK_NOT_FOUND, 0);
+    /// @param ammoBox  弾薬箱の ItemStack
+    /// @param position 弾薬箱の位置
+    public static Result resolveNetwork(ItemStack ammoBox, @Nullable GlobalPos position) {
+        GlobalPos networkLocation = getNetworkLocation(ammoBox);
+        if (networkLocation == null) return Result.notLinked();
+        if (position == null) return Result.notFound();
 
-        // ネットワークの範囲内かチェック
-        if (!isInnerRange(network, level, pos)) return new ActionResult(ActionResult.Status.LINKED_NETWORK_NOT_FOUND, 0);
+        // クライアント側 (専用サーバー接続時) ではサーバーが存在しない
+        MinecraftServer server = ServerLifecycleHooks.getCurrentServer();
+        if (server == null) return Result.notFound();
 
-        // ネットワークから弾薬を取り出す
-        ItemStack extract = network.extractItem(ammo, count, mode);
-        return new ActionResult(ActionResult.Status.SUCCESS, extract.getCount());
+        ServerLevel networkLevel = server.getLevel(networkLocation.dimension());
+        if (networkLevel == null || !networkLevel.isLoaded(networkLocation.pos())) return Result.notFound();
 
+        if (!(networkLevel.getBlockEntity(networkLocation.pos()) instanceof NetworkItemTargetBlockEntity target)) {
+            return Result.notFound();
+        }
+        Network network = target.getNetworkForItem();
+        if (network == null) return Result.notFound();
+
+        // ネットワーク内の無線トランスミッターのどれかの範囲内にいるか
+        PlayerCoordinates coordinates = new PlayerCoordinates(position.dimension(), Vec3.atCenterOf(position.pos()));
+        boolean inRange = network.getComponent(GraphNetworkComponent.class)
+                .getContainers(NetworkItemPlayerValidator.class)
+                .stream()
+                .anyMatch(validator -> validator.isValid(coordinates));
+        if (!inRange) return Result.notFound();
+
+        return Result.success(network);
     }
 
-    /// 弾薬をRSネットワークへ搬入する
+    /// 弾薬を RS の資源 (ResourceKey) に変換する
+    public static Optional<ResourceKey> toResource(ItemStack ammo) {
+        if (ammo.isEmpty()) return Optional.empty();
+        return RefinedStorageApi.INSTANCE.getItemResourceFactory().create(ammo).map(ResourceAmount::resource);
+    }
+
+    /// 弾薬をネットワークから取り出す
+    /// 返り値の弾薬数は取り出せた (SIMULATE なら取り出せる) 数
+    ///
+    /// @param ammoBox  弾薬箱の ItemStack
+    /// @param position 弾薬箱の位置
+    /// @param ammo     弾薬の ItemStack (個数は使わない)
+    /// @param count    取り出す弾薬数の上限
+    /// @param action   SIMULATE なら実際には取り出さない
+    public static ActionResult extractAmmo(ItemStack ammoBox, @Nullable GlobalPos position, ItemStack ammo, int count, Action action) {
+        Result result = resolveNetwork(ammoBox, position);
+        if (result.network() == null) return new ActionResult(result.status(), 0);
+
+        Optional<ResourceKey> resource = toResource(ammo);
+        if (resource.isEmpty() || count <= 0) return new ActionResult(ActionResult.Status.SUCCESS, 0);
+
+        StorageNetworkComponent storage = result.network().getComponent(StorageNetworkComponent.class);
+        long extracted = storage.extract(resource.get(), count, action, Actor.EMPTY);
+        return new ActionResult(ActionResult.Status.SUCCESS, (int) Math.clamp(extracted, 0, Integer.MAX_VALUE));
+    }
+
+    /// 弾薬をネットワークへ搬入する
     /// 返り値の弾薬数は実際に搬入できた数
     ///
-    /// @param pos     弾薬箱の座標
-    /// @param ammoBox 弾薬箱のItemStack
-    /// @param ammo    弾薬のItemStack (個数は使わない)
-    /// @param count   搬入する弾薬数
-    /// @param mode    搬入モード
-    public static ActionResult insertAmmo(Level level, BlockPos pos, ItemStack ammoBox, ItemStack ammo, int count, Action mode) {
-        if (count <= 0 || ammo.isEmpty()) return new ActionResult(ActionResult.Status.SUCCESS, 0);
+    /// @param ammoBox  弾薬箱の ItemStack
+    /// @param position 弾薬箱の位置
+    /// @param ammo     弾薬の ItemStack (個数は使わない)
+    /// @param count    搬入する弾薬数
+    /// @param action   SIMULATE なら実際には搬入しない
+    public static ActionResult insertAmmo(ItemStack ammoBox, @Nullable GlobalPos position, ItemStack ammo, int count, Action action) {
+        Result result = resolveNetwork(ammoBox, position);
+        if (result.network() == null) return new ActionResult(result.status(), 0);
 
-        INetwork network = getNetwork(ammoBox, level.getServer());
-        if (network == null) return new ActionResult(ActionResult.Status.LINKED_NETWORK_NOT_FOUND, 0);
+        Optional<ResourceKey> resource = toResource(ammo);
+        if (resource.isEmpty() || count <= 0) return new ActionResult(ActionResult.Status.SUCCESS, 0);
 
-        // ネットワークの範囲内かチェック
-        if (!isInnerRange(network, level, pos)) return new ActionResult(ActionResult.Status.LINKED_NETWORK_NOT_FOUND, 0);
+        StorageNetworkComponent storage = result.network().getComponent(StorageNetworkComponent.class);
+        long inserted = storage.insert(resource.get(), count, action, Actor.EMPTY);
+        return new ActionResult(ActionResult.Status.SUCCESS, (int) Math.clamp(inserted, 0, Integer.MAX_VALUE));
+    }
 
-        // ネットワークへ弾薬を搬入する (返り値は搬入しきれなかった分)
-        ItemStack remainder = network.insertItem(ammo, count, mode);
-        int inserted = Math.max(0, count - remainder.getCount());
-        return new ActionResult(ActionResult.Status.SUCCESS, inserted);
+    /// ネットワークの取得結果
+    public record Result(ActionResult.Status status, @Nullable Network network) {
+        static Result success(Network network) {
+            return new Result(ActionResult.Status.SUCCESS, network);
+        }
+
+        static Result notLinked() {
+            return new Result(ActionResult.Status.NOT_LINKED, null);
+        }
+
+        static Result notFound() {
+            return new Result(ActionResult.Status.LINKED_NETWORK_NOT_FOUND, null);
+        }
     }
 
     public record ActionResult(Status status, int count) {
         public enum Status {
             SUCCESS,
+            /// ネットワークにリンクされていない
+            NOT_LINKED,
+            /// リンク先のネットワークが見つからないか、無線トランスミッターの範囲外
             LINKED_NETWORK_NOT_FOUND
         }
     }
